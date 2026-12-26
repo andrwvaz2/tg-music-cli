@@ -148,7 +148,7 @@ wheels = [
 
 [[package]]
 name = "tg-music-cli"
-version = "0.5.1"
+version = "0.5.2"
 source = { editable = "." }
 dependencies = [
     { name = "dbus-next", marker = "sys_platform != 'win32'" },

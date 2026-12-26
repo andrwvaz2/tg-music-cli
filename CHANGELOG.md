@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-26
+
 ### Fixed
 - Native Windows: pause, seek, volume and the progress bar now work. mpv is controlled through a named pipe instead of a Unix domain socket, which Python does not provide on Windows.
 - Login no longer loops forever on TimeoutError when the ISP filters the DC IP stored in the session (issue #1). `tg-music login` and the TUI login now retry with other IPs for the same DC and report the DC and IP when all of them fail.

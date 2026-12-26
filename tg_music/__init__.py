@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import importlib.metadata
 
-__version__ = "0.1.0"
+__version__ = "0.5.2"
 
 
 def get_version() -> str:

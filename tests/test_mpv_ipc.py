@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import os
 import socket
+import sys
 import threading
 import time
 
-from tg_music.mpv_ipc import MpvIpcClient
+import pytest
+
+from tg_music.mpv_ipc import MpvIpcClient, connect_ipc
 
 
 class _FakePlayer:
@@ -97,3 +101,24 @@ def test_reader_thread_joins_on_stop_without_socket() -> None:
     c.stop()
     assert c._thread is not None
     assert not c._thread.is_alive()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="named pipes solo existen en Windows")
+def test_windows_named_pipe_transport() -> None:
+    import _winapi
+
+    path = rf"\\.\pipe\tg-music-test-{os.getpid()}"
+    server = _winapi.CreateNamedPipe(path, _winapi.PIPE_ACCESS_DUPLEX, 0, 1, 4096, 4096, 0, _winapi.NULL)
+    try:
+        conn = connect_ipc(path, timeout=0.1)
+        try:
+            with pytest.raises(socket.timeout):
+                conn.recv(4096)
+            conn.sendall(b"ping\n")
+            assert _winapi.ReadFile(server, 5)[0] == b"ping\n"
+            _winapi.WriteFile(server, b"pong\n")
+            assert conn.recv(4096) == b"pong\n"
+        finally:
+            conn.close()
+    finally:
+        _winapi.CloseHandle(server)

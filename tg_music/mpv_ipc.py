@@ -3,8 +3,65 @@ from __future__ import annotations
 import json
 import os
 import socket
+import sys
 import threading
 import time
+
+
+class _PipeConnection:
+    """Named pipe de Windows con la misma interfaz que usamos de un socket.
+
+    Una lectura bloqueante sobre la tubería no se puede interrumpir, así que
+    ``recv`` consulta primero cuántos bytes hay disponibles y lanza
+    ``socket.timeout`` si no llega nada. Así el hilo lector atiende ``stop()``.
+    """
+
+    def __init__(self, path: str) -> None:
+        self._fd: int | None = os.open(path, os.O_RDWR | os.O_BINARY)
+        self._timeout = 0.5
+
+    def settimeout(self, timeout: float) -> None:
+        self._timeout = timeout
+
+    def sendall(self, data: bytes) -> None:
+        while data:
+            data = data[os.write(self._fd, data) :]
+
+    def recv(self, size: int) -> bytes:
+        import _winapi
+        import msvcrt
+
+        handle = msvcrt.get_osfhandle(self._fd)
+        deadline = time.monotonic() + self._timeout
+        while True:
+            # Lanza OSError cuando mpv cierra la tubería.
+            available = _winapi.PeekNamedPipe(handle)[0]
+            if available:
+                return os.read(self._fd, min(size, available))
+            if time.monotonic() >= deadline:
+                raise socket.timeout()
+            time.sleep(0.02)
+
+    def close(self) -> None:
+        if self._fd is not None:
+            fd, self._fd = self._fd, None
+            os.close(fd)
+
+
+def connect_ipc(path: str, timeout: float = 0.5) -> "socket.socket | _PipeConnection":
+    """Conecta con el servidor IPC de mpv: named pipe en Windows, socket Unix en el resto."""
+    if sys.platform == "win32":
+        conn = _PipeConnection(path)
+        conn.settimeout(timeout)
+        return conn
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(timeout)
+        s.connect(path)
+    except OSError:
+        s.close()
+        raise
+    return s
 
 
 class MpvIpcClient:
@@ -48,18 +105,14 @@ class MpvIpcClient:
                 pass
 
     def _connect_with_retry(self) -> socket.socket | None:
-        if not hasattr(socket, "AF_UNIX"):
-            return None
-        deadline = time.time() + 2.0
+        # En Windows mpv puede tardar más en crear la tubería la primera vez.
+        deadline = time.time() + (5.0 if sys.platform == "win32" else 2.0)
         while not self._stop.is_set():
-            if os.path.exists(self._socket_path):
-                try:
-                    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                    s.settimeout(0.5)
-                    s.connect(self._socket_path)
-                    return s
-                except OSError:
-                    pass
+            # No usar os.path.exists con named pipes: abriría una conexión.
+            try:
+                return connect_ipc(self._socket_path)
+            except OSError:
+                pass
             if time.time() > deadline:
                 return None
             time.sleep(0.1)

@@ -3,18 +3,17 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import socket
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
-from .mpv_ipc import MpvIpcClient
+from .mpv_ipc import MpvIpcClient, connect_ipc
 
 
 def get_mpv_install_hint() -> str:
-    import sys
-
     if sys.platform == "win32":
         return "winget install mpv.mpv  (o scoop install mpv)"
     elif sys.platform == "darwin":
@@ -39,24 +38,40 @@ def play_file(path: str | Path, volume: int = 100) -> None:
 
 
 def _ipc_path() -> str:
+    if sys.platform == "win32":
+        # Con PID para que dos instancias no compartan la misma tubería.
+        return rf"\\.\pipe\tg-music-mpv-{os.getpid()}"
     return os.path.join(tempfile.gettempdir(), "tg-music-mpv.sock")
 
 
-def _send_ipc_command(command: list) -> None:
-    if not hasattr(socket, "AF_UNIX"):
-        return
-    sock_path = _ipc_path()
-    if not os.path.exists(sock_path):
+def _remove_ipc_socket() -> None:
+    """Borra el socket Unix sobrante. Las named pipes desaparecen con mpv."""
+    if sys.platform == "win32":
         return
     try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(0.5)
-        s.connect(sock_path)
-        payload = json.dumps({"command": command}) + "\n"
-        s.sendall(payload.encode())
-        s.close()
-    except Exception:
-        pass  # IPC socket error; player continues running
+        os.remove(_ipc_path())
+    except OSError:
+        pass
+
+
+def _send_ipc_command(command: list) -> None:
+    payload = (json.dumps({"command": command}) + "\n").encode()
+    # En Windows la tubería puede estar ocupada un instante entre dos clientes.
+    for _ in range(20):
+        try:
+            conn = connect_ipc(_ipc_path())
+        except FileNotFoundError:
+            return  # mpv no está en marcha
+        except OSError:
+            time.sleep(0.01)
+            continue
+        try:
+            conn.sendall(payload)
+        except OSError:
+            pass  # IPC error; player continues running
+        finally:
+            conn.close()
+        return
 
 
 class BackgroundPlayer:
@@ -74,8 +89,7 @@ class BackgroundPlayer:
         ensure_mpv()
         self.stop()
         sock_path = _ipc_path()
-        if os.path.exists(sock_path):
-            os.remove(sock_path)
+        _remove_ipc_socket()
         cmd = [
             "mpv",
             "--no-video",
@@ -111,12 +125,7 @@ class BackgroundPlayer:
                 self.process.kill()
                 self.process.wait(timeout=2)
         self.process = None
-        sock_path = _ipc_path()
-        if os.path.exists(sock_path):
-            try:
-                os.remove(sock_path)
-            except OSError:
-                pass
+        _remove_ipc_socket()
 
     def is_playing(self) -> bool:
         return self.process is not None and self.process.poll() is None

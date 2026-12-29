@@ -465,3 +465,12 @@ If you enjoy using **tg-music-cli** and want to support its ongoing development:
 tg-music-cli is a personal music organization tool. It plays audio from public Telegram channels that you have access to through your own Telegram account. The developer does not provide, host, or distribute any media content.
 
 You are responsible for how you use this tool. Make sure you have the right to access and play the content you listen to through Telegram.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/andrwvaz2/tg-music-cli/main/.github/mostaza/mostaza-claro.svg">
+    <img src="https://raw.githubusercontent.com/andrwvaz2/tg-music-cli/main/.github/mostaza/mostaza-color.svg" alt="Mostaza" width="160">
+  </picture>
+  <br>
+  <sub>un proyecto de Mostaza · De lo pequeño, fruto</sub>
+</p>
